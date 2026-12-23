@@ -1,0 +1,20 @@
+name: probe-worker
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: probe
+        run: |
+          echo '--- GET state ---'
+          curl -sS -i --max-time 20 https://api.guanlan-snapshot-5tzmri.workers.dev/api/state
+          echo
+          echo '--- OPTIONS preflight ---'
+          curl -sS -i --max-time 20 -X OPTIONS -H 'Origin: https://guanlan-snapshot-wht81ibz.deed.page' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: content-type' https://api.guanlan-snapshot-5tzmri.workers.dev/api/state
+          echo
+          echo '--- POST add temp ---'
+          curl -sS -i --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"add","code":"000002","name":"测试"}' https://api.guanlan-snapshot-5tzmri.workers.dev/api/watchlist
+          echo
+          echo '--- POST remove temp ---'
+          curl -sS -i --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"remove","secid":"0.000002"}' https://api.guanlan-snapshot-5tzmri.workers.dev/api/watchlist
