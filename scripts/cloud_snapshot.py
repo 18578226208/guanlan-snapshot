@@ -350,6 +350,115 @@ def safe_url(url: object) -> str:
     return ""
 
 
+MANAGE_CSS = r"""
+  .manage {{ background:linear-gradient(180deg,#171f2b,#111720); border:1px solid #2c3a50; border-radius:14px; padding:14px; margin:0 0 18px; }}
+  .manage .msg {{ color:#f0c36b; font-size:12.5px; min-height:18px; margin:6px 0 0; }}
+  .manage .msg.err {{ color:#ff8a8a; }}
+  .manage .row {{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }}
+  .manage input {{ background:#0c121b; border:1px solid #33435b; border-radius:8px; color:#e9eef7; padding:8px 10px; font-size:14px; min-width:0; }}
+  .manage input.code {{ width:100px; }} .manage input.name {{ flex:1; min-width:100px; }}
+  .manage input.cost, .manage input.shares {{ width:92px; }}
+  .manage button {{ background:#27364c; color:#e9eef7; border:1px solid #3d5170; border-radius:8px; padding:8px 12px; font-size:13px; }}
+  .manage button.primary {{ background:linear-gradient(135deg,#f0c36b,#c9913f); color:#211605; border:0; font-weight:700; }}
+  .manage button.danger {{ color:#ffb3b3; border-color:#5a3030; background:#2a1717; }}
+  .manage-row {{ display:flex; flex-wrap:wrap; align-items:center; gap:7px; padding:9px 0; border-top:1px solid #223044; }}
+  .manage-row .who {{ min-width:120px; flex:1; font-size:13.5px; }}
+  .manage-row .who small {{ color:#8c9ab0; margin-left:5px; }}
+  .manage-hint {{ color:#8c9ab0; font-size:12px; margin:4px 0 0; }}
+  .manage-list {{ margin-top:6px; }}
+"""
+
+MANAGE_JS = r"""
+<script>
+(function () {
+  var WORKER = (document.body && document.body.dataset.worker || '').replace(/\/+$/, '');
+  var KEY = 'guanlan_worker_pin';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null;
+  function msg(text, isErr) { var m = $('manageMsg'); if (!m) return; m.textContent = text || ''; m.className = 'msg' + (isErr ? ' err' : ''); }
+  function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  async function api(path, method, body, pin) {
+    var r = await fetch(WORKER + path, { method: method || 'GET', headers: Object.assign({ 'Content-Type': 'application/json' }, pin ? { 'X-Pin': pin } : {}), body: body ? JSON.stringify(body) : undefined });
+    var j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
+    return j;
+  }
+  function showPanel(on) {
+    var lp = $('manageLogin'), mp = $('managePanel');
+    if (lp) lp.hidden = !!on;
+    if (mp) mp.hidden = !on;
+  }
+  function render() {
+    var list = $('manageList'); if (!list) return;
+    list.textContent = '';
+    if (!state || !Array.isArray(state.watchlist)) return;
+    if (!state.watchlist.length) { list.appendChild(el('p', 'manage-hint', '还没有自选，先添加一只。')); return; }
+    state.watchlist.forEach(function (w) {
+      var row = el('div', 'manage-row');
+      var who = el('div', 'who'); who.appendChild(el('span', '', w.name || w.code)); who.appendChild(el('small', '', w.code)); row.appendChild(who);
+      var pf = (state.portfolio || {})[w.secid] || {};
+      var cost = el('input', 'cost'); cost.type = 'number'; cost.step = '0.01'; cost.placeholder = '成本'; cost.value = pf.cost == null ? '' : String(pf.cost);
+      var shares = el('input', 'shares'); shares.type = 'number'; shares.step = '1'; shares.placeholder = '股数'; shares.value = pf.shares == null ? '' : String(pf.shares);
+      var save = el('button', '', '保存成本');
+      save.addEventListener('click', async function () {
+        try {
+          var pin = localStorage.getItem(KEY) || '';
+          state = await api('/api/cost', 'POST', { secid: w.secid, cost: cost.value === '' ? null : Number(cost.value), shares: shares.value === '' ? null : Number(shares.value) }, pin);
+          render(); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（只存 KV，不在公开页面）');
+        } catch (e) { msg('保存失败：' + e.message, true); }
+      });
+      var del = el('button', 'danger', '删除');
+      del.addEventListener('click', async function () {
+        if (!confirm('从自选中删除 ' + (w.name || w.code) + '？')) return;
+        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }, localStorage.getItem(KEY) || ''); render(); msg('已删除自选；下一次快照约 10 分钟内更新'); } catch (e) { msg('删除失败：' + e.message, true); }
+      });
+      row.appendChild(cost); row.appendChild(shares); row.appendChild(save); row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+  async function loadState() {
+    var pin = localStorage.getItem(KEY) || '';
+    if (!WORKER) { msg('未配置 Worker 地址', true); return; }
+    if (!pin) { showPanel(false); return; }
+    try {
+      state = await api('/api/state', 'GET', null, pin);
+      showPanel(true); render();
+    } catch (e) {
+      localStorage.removeItem(KEY); showPanel(false); msg('口令不正确或已失效，请重新输入', true);
+    }
+  }
+  function bind() {
+    var btn = $('pinBtn'), inp = $('pinInput');
+    if (btn && inp) {
+      btn.addEventListener('click', async function () {
+        var pin = (inp.value || '').trim();
+        if (!pin) { msg('请输入口令', true); return; }
+        localStorage.setItem(KEY, pin);
+        await loadState();
+        if (state) msg('已解锁：可添加/删除自选、填写成本');
+      });
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.click(); });
+    }
+    var add = $('addBtn');
+    if (add) {
+      add.addEventListener('click', async function () {
+        var code = ($('addCode').value || '').trim(); var name = ($('addName').value || '').trim();
+        if (!/^\d{6}$/.test(code)) { msg('请输入 6 位 A 股代码', true); return; }
+        try {
+          state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name }, localStorage.getItem(KEY) || '');
+          $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次 GitHub 快照（约 10 分钟内）会出现评分/雷达数据');
+        } catch (e) { msg('添加失败：' + e.message, true); }
+      });
+    }
+    var logout = $('manageLogout');
+    if (logout) logout.addEventListener('click', function () { localStorage.removeItem(KEY); state = null; showPanel(false); msg('已退出本机口令'); });
+  }
+  bind(); loadState();
+})();
+</script>
+"""
+
+
 def render_html(data: dict) -> str:
     now_text = esc(data.get("updated_text") or "")
     market_text = esc(data.get("market_text") or "")
@@ -484,10 +593,11 @@ def render_html(data: dict) -> str:
   .news-title a:hover {{ text-decoration:underline; }}
   .news-meta {{ color:#69788d; font-size:11.5px; margin-top:3px; }}
   .empty {{ color:var(--muted); font-size:13px; padding:8px 2px; }}
+{MANAGE_CSS}
   footer {{ color:#66758a; font-size:11.5px; border-top:1px solid #1e2838; margin-top:26px; padding-top:12px; }}
 </style>
 </head>
-<body>
+<body data-worker="{esc(data.get('worker_url') or '')}">
 <div class="wrap">
   <header>
     <h1>观澜 · 股市观察台<small>手机只读快照 · 不依赖电脑</small></h1>
@@ -495,6 +605,28 @@ def render_html(data: dict) -> str:
   </header>
   <p class="topline">最后更新：<b>{now_text}</b> ｜ 市场状态：{market_text}</p>
   <p class="notice">非实时快照：本页由 GitHub Actions 定时生成并发布；点「刷新」只会加载最新已发布版本（最多约 10 分钟延迟）。电脑关机不影响查看，但电脑关机期间不会产生新的快照。页面公开只读，不含持仓成本、设置或 API Key；未调用 DeepSeek，均为本地量化规则。</p>
+
+  <section class="manage" id="manage">
+    <h2 style="margin-top:0">手机添加自选 / 成本 <span>口令解锁 · 成本不上公开页</span></h2>
+    <p class="manage-hint">添加/删除的自选会写入 Cloudflare KV，并在下一次 GitHub 快照（约 10 分钟内）进入页面；成本/股数只存 KV，需输入手机口令才能读取。</p>
+    <div id="manageLogin">
+      <div class="row">
+        <input id="pinInput" type="password" placeholder="输入手机口令" autocomplete="off" />
+        <button class="primary" id="pinBtn" type="button">解锁</button>
+      </div>
+    </div>
+    <div id="managePanel" hidden>
+      <div class="manage-list" id="manageList"></div>
+      <div class="row" style="margin-top:10px">
+        <input class="code" id="addCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位代码" />
+        <input class="name" id="addName" type="text" maxlength="20" placeholder="名称（可选）" />
+        <button class="primary" id="addBtn" type="button">添加自选</button>
+        <button id="manageLogout" type="button">退出</button>
+      </div>
+      <p class="manage-hint">示例：002050 三花智控；支持沪深 A 股（6 开头自动识别沪市，其余深市）。</p>
+    </div>
+    <p class="msg" id="manageMsg"></p>
+  </section>
 
   <h2>自选股 <span>本地规则 · 非实时</span></h2>
   {watch_html}
@@ -510,6 +642,7 @@ def render_html(data: dict) -> str:
     生成脚本：cloud_snapshot.py ｜ 更新方式：GitHub Actions 每 10 分钟（可手动 Run workflow）。
   </footer>
 </div>
+{MANAGE_JS}
 </body>
 </html>
 """
@@ -582,6 +715,19 @@ def main() -> int:
     radar_cfg.update(snap_cfg.get("radar") or {})
     cfg = make_rule_config(radar_cfg)
     now = time.time()
+    worker_url = str(snap_cfg.get("worker_url") or "").strip().rstrip("/")
+    if worker_url:
+        # 手机端通过 Worker 添加的自选优先；获取失败时回退 snapshot_config.json
+        try:
+            req = urllib.request.Request(worker_url + "/api/public", headers={"User-Agent": "guanlan-snapshot"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                wl = (json.loads(resp.read().decode("utf-8", "replace")) or {}).get("watchlist") or []
+            wl = [x for x in wl if isinstance(x, dict) and x.get("secid")]
+            if wl:
+                watch_items = wl
+                print(f"已从 Worker 读取自选：{len(watch_items)} 只")
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] 读取 Worker 自选失败，回退 snapshot_config.json：{exc}", file=sys.stderr)
 
     status = {}
     try:
@@ -610,6 +756,7 @@ def main() -> int:
         "radar_note": radar_note,
         "news": news,
         "main_board_only": bool(radar_cfg.get("main_board_only", True)),
+        "worker_url": worker_url,
     }
     html_text = render_html(data)
 
