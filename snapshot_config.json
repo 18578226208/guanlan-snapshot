@@ -48,5 +48,6 @@
   "deed": {
     "slug": "guanlan-snapshot-wht81ibz",
     "url": "https://guanlan-snapshot-wht81ibz.deed.page/"
-  }
+  },
+  "worker_url": "https://api.guanlan-snapshot-5tzmri.workers.dev"
 }
