@@ -1,0 +1,52 @@
+{
+  "watchlist": [
+    {
+      "secid": "0.002050",
+      "code": "002050",
+      "name": "三花智控"
+    },
+    {
+      "secid": "0.003816",
+      "code": "003816",
+      "name": "中国广核"
+    },
+    {
+      "secid": "1.600184",
+      "code": "600184",
+      "name": "光电股份"
+    },
+    {
+      "secid": "0.300058",
+      "code": "300058",
+      "name": "蓝色光标"
+    },
+    {
+      "secid": "1.603667",
+      "code": "603667",
+      "name": "五洲新春"
+    },
+    {
+      "secid": "0.002031",
+      "code": "002031",
+      "name": "巨轮智能"
+    },
+    {
+      "secid": "1.600641",
+      "code": "600641",
+      "name": "先导基电"
+    }
+  ],
+  "radar": {
+    "main_board_only": true,
+    "universe_size": 60,
+    "scan_limit": 30,
+    "rule_threshold": 38,
+    "entry_tolerance_pct": 0.5,
+    "ai_min_confidence": 65,
+    "display_limit": 6
+  },
+  "deed": {
+    "slug": "guanlan-snapshot-wht81ibz",
+    "url": "https://guanlan-snapshot-wht81ibz.deed.page/"
+  }
+}
