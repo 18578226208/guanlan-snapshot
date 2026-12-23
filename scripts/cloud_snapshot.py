@@ -372,21 +372,15 @@ MANAGE_JS = r"""
 <script>
 (function () {
   var WORKER = (document.body && document.body.dataset.worker || '').replace(/\/+$/, '');
-  var KEY = 'guanlan_worker_pin';
   var $ = function (id) { return document.getElementById(id); };
   var state = null;
   function msg(text, isErr) { var m = $('manageMsg'); if (!m) return; m.textContent = text || ''; m.className = 'msg' + (isErr ? ' err' : ''); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  async function api(path, method, body, pin) {
-    var r = await fetch(WORKER + path, { method: method || 'GET', headers: Object.assign({ 'Content-Type': 'application/json' }, pin ? { 'X-Pin': pin } : {}), body: body ? JSON.stringify(body) : undefined });
+  async function api(path, method, body) {
+    var r = await fetch(WORKER + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     var j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
     return j;
-  }
-  function showPanel(on) {
-    var lp = $('manageLogin'), mp = $('managePanel');
-    if (lp) lp.hidden = !!on;
-    if (mp) mp.hidden = !on;
   }
   function render() {
     var list = $('manageList'); if (!list) return;
@@ -402,56 +396,39 @@ MANAGE_JS = r"""
       var save = el('button', '', '保存成本');
       save.addEventListener('click', async function () {
         try {
-          var pin = localStorage.getItem(KEY) || '';
-          state = await api('/api/cost', 'POST', { secid: w.secid, cost: cost.value === '' ? null : Number(cost.value), shares: shares.value === '' ? null : Number(shares.value) }, pin);
-          render(); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（只存 KV，不在公开页面）');
+          state = await api('/api/cost', 'POST', { secid: w.secid, cost: cost.value === '' ? null : Number(cost.value), shares: shares.value === '' ? null : Number(shares.value) });
+          render(); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（存 Cloudflare KV）');
         } catch (e) { msg('保存失败：' + e.message, true); }
       });
       var del = el('button', 'danger', '删除');
       del.addEventListener('click', async function () {
         if (!confirm('从自选中删除 ' + (w.name || w.code) + '？')) return;
-        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }, localStorage.getItem(KEY) || ''); render(); msg('已删除自选；下一次快照约 10 分钟内更新'); } catch (e) { msg('删除失败：' + e.message, true); }
+        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }); render(); msg('已删除自选；下一次快照约 10 分钟内更新'); } catch (e) { msg('删除失败：' + e.message, true); }
       });
       row.appendChild(cost); row.appendChild(shares); row.appendChild(save); row.appendChild(del);
       list.appendChild(row);
     });
   }
   async function loadState() {
-    var pin = localStorage.getItem(KEY) || '';
     if (!WORKER) { msg('未配置 Worker 地址', true); return; }
-    if (!pin) { showPanel(false); return; }
     try {
-      state = await api('/api/state', 'GET', null, pin);
-      showPanel(true); render();
-    } catch (e) {
-      localStorage.removeItem(KEY); showPanel(false); msg('口令不正确或已失效，请重新输入', true);
-    }
+      state = await api('/api/state', 'GET');
+      var mp = $('managePanel'); if (mp) mp.hidden = false;
+      render();
+    } catch (e) { msg('读取失败：' + e.message, true); }
   }
   function bind() {
-    var btn = $('pinBtn'), inp = $('pinInput');
-    if (btn && inp) {
-      btn.addEventListener('click', async function () {
-        var pin = (inp.value || '').trim();
-        if (!pin) { msg('请输入口令', true); return; }
-        localStorage.setItem(KEY, pin);
-        await loadState();
-        if (state) msg('已解锁：可添加/删除自选、填写成本');
-      });
-      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') btn.click(); });
-    }
     var add = $('addBtn');
     if (add) {
       add.addEventListener('click', async function () {
         var code = ($('addCode').value || '').trim(); var name = ($('addName').value || '').trim();
         if (!/^\d{6}$/.test(code)) { msg('请输入 6 位 A 股代码', true); return; }
         try {
-          state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name }, localStorage.getItem(KEY) || '');
+          state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name });
           $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次 GitHub 快照（约 10 分钟内）会出现评分/雷达数据');
         } catch (e) { msg('添加失败：' + e.message, true); }
       });
     }
-    var logout = $('manageLogout');
-    if (logout) logout.addEventListener('click', function () { localStorage.removeItem(KEY); state = null; showPanel(false); msg('已退出本机口令'); });
   }
   bind(); loadState();
 })();
@@ -607,21 +584,14 @@ def render_html(data: dict) -> str:
   <p class="notice">非实时快照：本页由 GitHub Actions 定时生成并发布；点「刷新」只会加载最新已发布版本（最多约 10 分钟延迟）。电脑关机不影响查看，但电脑关机期间不会产生新的快照。页面公开只读，不含持仓成本、设置或 API Key；未调用 DeepSeek，均为本地量化规则。</p>
 
   <section class="manage" id="manage">
-    <h2 style="margin-top:0">手机添加自选 / 成本 <span>口令解锁 · 成本不上公开页</span></h2>
-    <p class="manage-hint">添加/删除的自选会写入 Cloudflare KV，并在下一次 GitHub 快照（约 10 分钟内）进入页面；成本/股数只存 KV，需输入手机口令才能读取。</p>
-    <div id="manageLogin">
-      <div class="row">
-        <input id="pinInput" type="password" placeholder="输入手机口令" autocomplete="off" />
-        <button class="primary" id="pinBtn" type="button">解锁</button>
-      </div>
-    </div>
+    <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
+    <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次 GitHub 快照（约 10 分钟内）生效。</p>
     <div id="managePanel" hidden>
       <div class="manage-list" id="manageList"></div>
       <div class="row" style="margin-top:10px">
         <input class="code" id="addCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位代码" />
         <input class="name" id="addName" type="text" maxlength="20" placeholder="名称（可选）" />
         <button class="primary" id="addBtn" type="button">添加自选</button>
-        <button id="manageLogout" type="button">退出</button>
       </div>
       <p class="manage-hint">示例：002050 三花智控；支持沪深 A 股（6 开头自动识别沪市，其余深市）。</p>
     </div>
