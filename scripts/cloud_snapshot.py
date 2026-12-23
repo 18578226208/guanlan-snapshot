@@ -373,11 +373,18 @@ MANAGE_JS = r"""
 (function () {
   var WORKER = (document.body && document.body.dataset.worker || '').replace(/\/+$/, '');
   var $ = function (id) { return document.getElementById(id); };
-  var state = null;
+  var FALLBACK = [];
+  try { FALLBACK = JSON.parse(document.body.dataset.fallback || '[]'); } catch (e) {}
+  var state = { watchlist: FALLBACK, portfolio: {} };
   function msg(text, isErr) { var m = $('manageMsg'); if (!m) return; m.textContent = text || ''; m.className = 'msg' + (isErr ? ' err' : ''); }
+  function status(text, isErr) { var s = $('manageStatus'); if (!s) return; s.textContent = text || ''; s.className = 'msg' + (isErr ? ' err' : ''); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
   async function api(path, method, body) {
-    var r = await fetch(WORKER + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    var ctrl = new AbortController(); var timer = setTimeout(function () { ctrl.abort(); }, 9000);
+    var r;
+    try { r = await fetch(WORKER + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal }); }
+    catch (e) { if (e && e.name === 'AbortError') throw new Error('请求超时（9 秒）'); throw e; }
+    finally { clearTimeout(timer); }
     var j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
     return j;
@@ -414,8 +421,8 @@ MANAGE_JS = r"""
     try {
       state = await api('/api/state', 'GET');
       var mp = $('managePanel'); if (mp) mp.hidden = false;
-      render();
-    } catch (e) { msg('读取 Worker 失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
+      render(); status('Worker 已连接（修改会立即写入 Cloudflare KV）');
+    } catch (e) { status('Worker 连接失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
   }
   function bind() {
     var add = $('addBtn');
@@ -430,7 +437,7 @@ MANAGE_JS = r"""
       });
     }
   }
-  bind(); loadState();
+  bind(); var mp0 = $('managePanel'); if (mp0) mp0.hidden = false; render(); loadState();
 })();
 </script>
 """
@@ -574,7 +581,7 @@ def render_html(data: dict) -> str:
   footer {{ color:#66758a; font-size:11.5px; border-top:1px solid #1e2838; margin-top:26px; padding-top:12px; }}
 </style>
 </head>
-<body data-worker="{esc(data.get('worker_url') or '')}">
+<body data-worker="{esc(data.get('worker_url') or '')}" data-fallback="{esc(json.dumps([{'secid': w.get('secid'), 'code': w.get('code'), 'name': w.get('name')} for w in (data.get('watchlist') or [])], ensure_ascii=False))}">
 <div class="wrap">
   <header>
     <h1>观澜 · 股市观察台<small>手机只读快照 · 不依赖电脑</small></h1>
@@ -585,8 +592,9 @@ def render_html(data: dict) -> str:
 
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
-    <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次 GitHub 快照（约 10 分钟内）生效。</p>
+    <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次 GitHub 快照（约 10 分钟内）生效。若一直显示“连接中/连接失败”，请用 4G/5G 打开本页，并直接测试 <a href="https://api.guanlan-snapshot-5tzmri.workers.dev/api/state" target="_blank" rel="noopener" style="color:#f0c36b">Worker /api/state</a>。</p>
     <div id="managePanel">
+      <p class="msg" id="manageStatus">Worker 连接中…</p>
       <div class="manage-list" id="manageList"></div>
       <div class="row" style="margin-top:10px">
         <input class="code" id="addCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位代码" />
