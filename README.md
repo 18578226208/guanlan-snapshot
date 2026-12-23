@@ -8,6 +8,15 @@
 
 > 这是只读快照：不能改自选/设置，不调用 DeepSeek（本地规则），不含持仓成本/设置/API Key。页面公开、无密码。数据更新周期 ≈ 10 分钟（GitHub 定时可能有几分钟延迟）。
 
+## 当前状态：已完成（2026-12-23）
+
+- Public 仓库：https://github.com/18578226208/guanlan-snapshot
+- 已上传本 bundle 文件、添加 `DEEDPAGE_TOKEN` secret、启用 `.github/workflows/deed-snapshot.yml`（每 10 分钟 + 手动 Run workflow）。
+- 首次手动运行 run `51347771535`：**completed / success**；deed.page 更新为 2026-12-23 21:47:49（7 自选、6 主板雷达、12 资讯）。
+- 手机打开 https://guanlan-snapshot-wht81ibz.deed.page/ 点「刷新」即可；电脑关机后 GitHub 仍会每 10 分钟更新。
+
+以下步骤仅用于以后重新设置/迁移账号时参考。
+
 ## 一次性设置（需要你有一个 GitHub 账号）
 
 1. 登录 GitHub，新建一个 **Public** 仓库（例如 `guanlan-snapshot`）。公开仓库的 Actions 免费额度不限；私有仓库免费分钟数不够每 10 分钟跑。
