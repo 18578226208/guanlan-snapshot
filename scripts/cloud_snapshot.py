@@ -415,7 +415,7 @@ MANAGE_JS = r"""
       state = await api('/api/state', 'GET');
       var mp = $('managePanel'); if (mp) mp.hidden = false;
       render();
-    } catch (e) { msg('读取失败：' + e.message, true); }
+    } catch (e) { msg('读取 Worker 失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
   }
   function bind() {
     var add = $('addBtn');
@@ -586,7 +586,7 @@ def render_html(data: dict) -> str:
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
     <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次 GitHub 快照（约 10 分钟内）生效。</p>
-    <div id="managePanel" hidden>
+    <div id="managePanel">
       <div class="manage-list" id="manageList"></div>
       <div class="row" style="margin-top:10px">
         <input class="code" id="addCode" type="text" inputmode="numeric" maxlength="6" placeholder="6 位代码" />
