@@ -379,11 +379,12 @@ MANAGE_JS = r"""
   function msg(text, isErr) { var m = $('manageMsg'); if (!m) return; m.textContent = text || ''; m.className = 'msg' + (isErr ? ' err' : ''); }
   function status(text, isErr) { var s = $('manageStatus'); if (!s) return; s.textContent = text || ''; s.className = 'msg' + (isErr ? ' err' : ''); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  async function api(path, method, body) {
-    var ctrl = new AbortController(); var timer = setTimeout(function () { ctrl.abort(); }, 9000);
+  async function api(path, method, body, timeoutMs) {
+    var waitMs = timeoutMs || 9000;
+    var ctrl = new AbortController(); var timer = setTimeout(function () { ctrl.abort(); }, waitMs);
     var r;
     try { r = await fetch(WORKER + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal }); }
-    catch (e) { if (e && e.name === 'AbortError') throw new Error('请求超时（9 秒）'); throw e; }
+    catch (e) { if (e && e.name === 'AbortError') throw new Error('请求超时（' + Math.round(waitMs / 1000) + ' 秒）'); throw e; }
     finally { clearTimeout(timer); }
     var j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
@@ -425,6 +426,20 @@ MANAGE_JS = r"""
     } catch (e) { status('Worker 连接失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
   }
   function bind() {
+    var rb = $('refreshSnapBtn');
+    if (rb) {
+      rb.addEventListener('click', async function () {
+        var st = $('refreshSnapMsg'); if (st) st.textContent = '正在触发…';
+        rb.disabled = true;
+        try {
+          var j = await api('/api/refresh', 'POST', {}, 20000);
+          if (st) st.textContent = j.message || '已触发';
+          if (j.ok) {
+            setTimeout(function () { location.replace(location.pathname + '?t=' + Date.now()); }, 75000);
+          } else { rb.disabled = false; }
+        } catch (e) { if (st) st.textContent = '触发失败：' + e.message; rb.disabled = false; }
+      });
+    }
     var add = $('addBtn');
     if (add) {
       add.addEventListener('click', async function () {
@@ -593,6 +608,10 @@ def render_html(data: dict) -> str:
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
     <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次 GitHub 快照（约 10 分钟内）生效。若一直显示“连接中/连接失败”，请用 4G/5G 打开本页，并直接测试 <a href="https://api.guanlan-snapshot-5tzmri.workers.dev/api/state" target="_blank" rel="noopener" style="color:#f0c36b">Worker /api/state</a>。</p>
+    <div class="row" style="margin-top:8px">
+      <button class="primary" id="refreshSnapBtn" type="button">立即刷新快照</button>
+      <span class="manage-hint" id="refreshSnapMsg"></span>
+    </div>
     <div id="managePanel">
       <p class="msg" id="manageStatus">Worker 连接中…</p>
       <div class="manage-list" id="manageList"></div>
