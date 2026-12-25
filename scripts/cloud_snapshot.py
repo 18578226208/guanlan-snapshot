@@ -411,7 +411,7 @@ MANAGE_JS = r"""
       var del = el('button', 'danger', '删除');
       del.addEventListener('click', async function () {
         if (!confirm('从自选中删除 ' + (w.name || w.code) + '？')) return;
-        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }); render(); msg('已删除自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 5 分钟自动更新，或点「立即刷新快照」）'); } catch (e) { msg('删除失败：' + e.message, true); }
+        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }); render(); msg('已删除自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）'); } catch (e) { msg('删除失败：' + e.message, true); }
       });
       row.appendChild(cost); row.appendChild(shares); row.appendChild(save); row.appendChild(del);
       list.appendChild(row);
@@ -447,7 +447,7 @@ MANAGE_JS = r"""
         if (!/^\d{6}$/.test(code)) { msg('请输入 6 位 A 股代码', true); return; }
         try {
           state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name });
-          $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 5 分钟自动更新，或点「立即刷新快照」）');
+          $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）');
         } catch (e) { msg('添加失败：' + e.message, true); }
       });
     }
@@ -607,7 +607,7 @@ def render_html(data: dict) -> str:
 
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
-    <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次快照更新时生效（A 股交易日 09:35–15:05 每 5 分钟自动更新，或点「立即刷新快照」）。若一直显示“连接中/连接失败”，请用 4G/5G 打开本页，并直接测试 <a href="https://api.guanlan-snapshot-5tzmri.workers.dev/api/state" target="_blank" rel="noopener" style="color:#f0c36b">Worker /api/state</a>。</p>
+    <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）。若一直显示“连接中/连接失败”，请用 4G/5G 打开本页，并直接测试 <a href="https://api.guanlan-snapshot-5tzmri.workers.dev/api/state" target="_blank" rel="noopener" style="color:#f0c36b">Worker /api/state</a>。</p>
     <div class="row" style="margin-top:8px">
       <button class="primary" id="refreshSnapBtn" type="button">立即刷新快照</button>
       <span class="manage-hint" id="refreshSnapMsg"></span>
@@ -636,7 +636,7 @@ def render_html(data: dict) -> str:
 
   <footer>
     本页面为静态只读快照，数据来自公开行情接口，可能延迟、缺失或与交易软件不一致；评分/买入区/止损/目标仅为量化规则研究，不构成投资建议，不自动下单。<br>
-    生成脚本：cloud_snapshot.py ｜ 自动更新：A 股交易日 09:35–15:05（北京时间）每 5 分钟一次；其他时间不自动更新。也可点「立即刷新快照」。
+    生成脚本：cloud_snapshot.py ｜ 自动更新：A 股交易日 09:35–15:05（北京时间）每 12 分钟一次（deed.page 免费版每站点每小时最多 6 次）；其他时间不自动更新。也可点「立即刷新快照」。
   </footer>
 </div>
 {MANAGE_JS}
