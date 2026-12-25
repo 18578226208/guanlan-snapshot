@@ -1,8 +1,0 @@
-name: probe-window
-on:
-  workflow_dispatch:
-jobs:
-  probe:
-    runs-on: ubuntu-latest
-    steps:
-      - run: curl -sS --max-time 30 https://api.guanlan-snapshot-5tzmri.workers.dev/api/auto-status
