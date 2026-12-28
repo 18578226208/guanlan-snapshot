@@ -366,6 +366,23 @@ MANAGE_CSS = r"""
   .manage-row .who small {{ color:#8c9ab0; margin-left:5px; }}
   .manage-hint {{ color:#8c9ab0; font-size:12px; margin:4px 0 0; }}
   .manage-list {{ margin-top:6px; }}
+  .manage input.sell {{ width:88px; }}
+  .manage input.price {{ width:92px; }}
+  .manage input.key-input {{ flex:1; min-width:160px; }}
+  .manage .check {{ display:flex; align-items:center; gap:4px; color:#c8d4e6; font-size:12.5px; }}
+  .manage .check input {{ width:auto; padding:0; }}
+  .manage .ai-card {{ border-top:1px solid #223044; padding:10px 0; }}
+  .manage .ai-card:first-child {{ border-top:0; }}
+  .manage .ai-head {{ display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }}
+  .manage .ai-title {{ font-size:14px; font-weight:700; }}
+  .manage .ai-badge {{ border:1px solid #3d5170; border-radius:999px; padding:2px 8px; font-size:12px; }}
+  .manage .ai-badge.buy {{ color:#7fe0a4; border-color:#2e6b49; background:#12251b; }}
+  .manage .ai-badge.sell {{ color:#ff9d9d; border-color:#6b3030; background:#251414; }}
+  .manage .ai-meta {{ color:#8c9ab0; font-size:12px; margin:5px 0; }}
+  .manage .ai-text {{ font-size:13px; line-height:1.55; color:#dbe4f2; margin:5px 0; }}
+  .manage .ai-list {{ margin:4px 0 0 18px; padding:0; font-size:12.5px; color:#c8d4e6; }}
+  .manage .ai-list li {{ margin:2px 0; }}
+  .manage a {{ color:#f0c36b; }}
 """
 
 MANAGE_JS = r"""
@@ -373,22 +390,47 @@ MANAGE_JS = r"""
 (function () {
   var WORKER = (document.body && document.body.dataset.worker || '').replace(/\/+$/, '');
   var $ = function (id) { return document.getElementById(id); };
+  var KEY_STORE = 'guanlan_deepseek_key';
   var FALLBACK = [];
   try { FALLBACK = JSON.parse(document.body.dataset.fallback || '[]'); } catch (e) {}
   var state = { watchlist: FALLBACK, portfolio: {} };
-  function msg(text, isErr) { var m = $('manageMsg'); if (!m) return; m.textContent = text || ''; m.className = 'msg' + (isErr ? ' err' : ''); }
-  function status(text, isErr) { var s = $('manageStatus'); if (!s) return; s.textContent = text || ''; s.className = 'msg' + (isErr ? ' err' : ''); }
+  function dsKey() { return (localStorage.getItem(KEY_STORE) || '').trim(); }
+  function setText(id, text, isErr) { var e = $(id); if (!e) return; e.textContent = text || ''; e.className = 'msg' + (isErr ? ' err' : ''); }
+  function msg(text, isErr) { setText('manageMsg', text, isErr); }
+  function status(text, isErr) { setText('manageStatus', text, isErr); }
+  function keyMsg(text, isErr) { setText('keyMsg', text, isErr); }
+  function screenMsg(text, isErr) { setText('screenMsg', text, isErr); }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
-  async function api(path, method, body, timeoutMs) {
-    var waitMs = timeoutMs || 9000;
+  function ensureKey() {
+    if (dsKey()) return true;
+    var inp = $('deepseekKey');
+    var v = inp ? (inp.value || '').trim() : '';
+    if (v) { localStorage.setItem(KEY_STORE, v); if (inp) inp.value = ''; keyMsg('已保存 API Key（仅本机浏览器）'); return true; }
+    keyMsg('请先填写 DeepSeek API Key（仅保存在本机浏览器）', true);
+    if (inp && inp.scrollIntoView) inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    return false;
+  }
+  async function api(path, method, body, timeoutMs, withKey) {
+    var waitMs = timeoutMs || 12000;
     var ctrl = new AbortController(); var timer = setTimeout(function () { ctrl.abort(); }, waitMs);
+    var headers = { 'Content-Type': 'application/json' };
+    if (withKey) headers['X-DeepSeek-Key'] = dsKey();
     var r;
-    try { r = await fetch(WORKER + path, { method: method || 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal }); }
+    try { r = await fetch(WORKER + path, { method: method || 'GET', headers: headers, body: body ? JSON.stringify(body) : undefined, signal: ctrl.signal }); }
     catch (e) { if (e && e.name === 'AbortError') throw new Error('请求超时（' + Math.round(waitMs / 1000) + ' 秒）'); throw e; }
     finally { clearTimeout(timer); }
     var j = null; try { j = await r.json(); } catch (e) {}
     if (!r.ok || !j || !j.ok) throw new Error((j && j.error) || ('HTTP ' + r.status));
     return j;
+  }
+  function actionLabel(a) { return ({ BUY: '适合买入', HOLD: '持有', SELL: '卖出', WAIT: '观望' }[a] || a || '—'); }
+  function actionClass(a) { return a === 'BUY' ? 'buy' : (a === 'SELL' ? 'sell' : ''); }
+  function appendList(parent, title, arr) {
+    if (!Array.isArray(arr) || !arr.length) return;
+    parent.appendChild(el('div', 'ai-text', title));
+    var ul = el('ul', 'ai-list');
+    arr.forEach(function (x) { ul.appendChild(el('li', '', String(x))); });
+    parent.appendChild(ul);
   }
   function render() {
     var list = $('manageList'); if (!list) return;
@@ -399,23 +441,140 @@ MANAGE_JS = r"""
       var row = el('div', 'manage-row');
       var who = el('div', 'who'); who.appendChild(el('span', '', w.name || w.code)); who.appendChild(el('small', '', w.code)); row.appendChild(who);
       var pf = (state.portfolio || {})[w.secid] || {};
-      var cost = el('input', 'cost'); cost.type = 'number'; cost.step = '0.01'; cost.placeholder = '成本'; cost.value = pf.cost == null ? '' : String(pf.cost);
+      var hasPos = pf.cost != null || pf.shares != null;
+      var cost = el('input', 'cost'); cost.type = 'number'; cost.step = '0.0001'; cost.placeholder = '成本'; cost.value = pf.cost == null ? '' : String(pf.cost);
       var shares = el('input', 'shares'); shares.type = 'number'; shares.step = '1'; shares.placeholder = '股数'; shares.value = pf.shares == null ? '' : String(pf.shares);
       var save = el('button', '', '保存成本');
       save.addEventListener('click', async function () {
+        var costVal = cost.value === '' ? null : Number(cost.value);
+        if (costVal != null && (!Number.isFinite(costVal) || costVal < 0)) { msg('成本价必须是非负数字', true); return; }
+        var sharesVal = shares.value === '' ? null : Number(shares.value);
+        if (costVal == null) {
+          if (!confirm('清除 ' + (w.name || w.code) + ' 的成本/持仓，并保留在自选中？')) return;
+          try { state = await api('/api/cost', 'POST', { secid: w.secid, cost: null, shares: null }); render(); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
+          return;
+        }
+        if (sharesVal != null && (!Number.isFinite(sharesVal) || sharesVal < 0 || Math.floor(sharesVal) !== sharesVal)) { msg('股数必须是非负整数', true); return; }
         try {
-          state = await api('/api/cost', 'POST', { secid: w.secid, cost: cost.value === '' ? null : Number(cost.value), shares: shares.value === '' ? null : Number(shares.value) });
+          state = await api('/api/cost', 'POST', { secid: w.secid, cost: costVal, shares: sharesVal });
           render(); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（存 Cloudflare KV）');
         } catch (e) { msg('保存失败：' + e.message, true); }
       });
+      row.appendChild(cost); row.appendChild(shares); row.appendChild(save);
+      if (hasPos) {
+        var sell = el('input', 'sell'); sell.type = 'number'; sell.step = '1'; sell.min = '1'; sell.placeholder = '卖出股数';
+        var sellBtn = el('button', '', '卖出');
+        sellBtn.addEventListener('click', async function () {
+          var sold = Number(sell.value);
+          if (!Number.isFinite(sold) || sold <= 0 || Math.floor(sold) !== sold) { msg('请输入要卖出的正整数股数', true); return; }
+          if (!confirm('确认卖出 ' + (w.name || w.code) + ' ' + sold + ' 股？')) return;
+          try {
+            var res = await api('/api/sell', 'POST', { secid: w.secid, shares: sold });
+            state = res; render();
+            msg(res.cleared ? ('已卖出 ' + sold + ' 股，剩余 0 股；已清除成本/持仓，保留为仅自选') : ('已卖出 ' + sold + ' 股，剩余 ' + res.remaining + ' 股；成本价保持不变'));
+          } catch (e) { msg('卖出失败：' + e.message, true); }
+        });
+        var clear = el('button', 'danger', '清除成本');
+        clear.addEventListener('click', async function () {
+          if (!confirm('清除 ' + (w.name || w.code) + ' 的成本/持仓，并保留在自选中？')) return;
+          try { state = await api('/api/clear', 'POST', { secid: w.secid }); render(); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
+        });
+        row.appendChild(sell); row.appendChild(sellBtn); row.appendChild(clear);
+      }
+      var aiBtn = el('button', '', 'AI分析');
+      aiBtn.addEventListener('click', async function () {
+        if (!ensureKey()) return;
+        aiBtn.disabled = true; var old = aiBtn.textContent; aiBtn.textContent = '分析中…';
+        try {
+          var res = await api('/api/ai-analysis', 'POST', { secid: w.secid }, 120000, true);
+          showAiAnalysis(res);
+        } catch (e) { msg('AI 分析失败：' + e.message, true); }
+        finally { aiBtn.disabled = false; aiBtn.textContent = old; }
+      });
+      row.appendChild(aiBtn);
       var del = el('button', 'danger', '删除');
       del.addEventListener('click', async function () {
-        if (!confirm('从自选中删除 ' + (w.name || w.code) + '？')) return;
-        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }); render(); msg('已删除自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）'); } catch (e) { msg('删除失败：' + e.message, true); }
+        if (!confirm('从自选中删除 ' + (w.name || w.code) + '？（持仓成本也会一并删除）')) return;
+        try { state = await api('/api/watchlist', 'POST', { action: 'remove', secid: w.secid }); render(); msg('已删除自选；下一次快照更新时生效（或点「立即刷新快照」）'); } catch (e) { msg('删除失败：' + e.message, true); }
       });
-      row.appendChild(cost); row.appendChild(shares); row.appendChild(save); row.appendChild(del);
+      row.appendChild(del);
       list.appendChild(row);
     });
+  }
+  function showAiAnalysis(res) {
+    var box = $('aiResult'); if (!box) return;
+    box.hidden = false; box.textContent = '';
+    var title = el('div', 'ai-head');
+    title.appendChild(el('div', 'ai-title', 'AI 分析 · ' + (res.name || '') + ' ' + (res.secid || '').split('.')[1]));
+    var a = res.analysis || {};
+    title.appendChild(el('span', 'ai-badge ' + actionClass(a.action), actionLabel(a.action) + ' · ' + (a.confidence || 0) + '/100'));
+    box.appendChild(title);
+    var pos = res.position;
+    box.appendChild(el('div', 'ai-meta', res.price != null ? ('现价 ' + res.price + ' 元' + (pos ? (' ｜ 成本 ' + pos.cost + ' 元 · 持股 ' + pos.shares + ' 股 · 浮动盈亏 ' + pos.pnl + ' 元（' + pos.pnl_pct + '%）') : ' ｜ 当前未持仓（仅自选）')) : ''));
+    if (res.holding_text) box.appendChild(el('div', 'ai-text', res.holding_text));
+    if (a.summary) box.appendChild(el('div', 'ai-text', a.summary));
+    appendList(box, '理由：', a.reasons);
+    appendList(box, '风险：', a.risks);
+    if (a.position_advice) box.appendChild(el('div', 'ai-text', '持仓建议：' + a.position_advice));
+    box.appendChild(el('p', 'manage-hint', 'AI 分析由 DeepSeek 生成，仅供研究参考，不构成投资建议。Key 仅保存在本机浏览器。'));
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  function showAiPortfolio(res) {
+    var box = $('aiResult'); if (!box) return;
+    box.hidden = false; box.textContent = '';
+    var a = res.analysis || {};
+    box.appendChild(el('div', 'ai-title', 'AI 持仓诊断'));
+    if (a.summary) box.appendChild(el('div', 'ai-text', a.summary));
+    if (a.overall_risk) box.appendChild(el('div', 'ai-text', '主要风险：' + a.overall_risk));
+    appendList(box, '组合操作建议：', a.actions);
+    (a.positions || []).forEach(function (p) {
+      var card = el('div', 'ai-card');
+      var head = el('div', 'ai-head');
+      head.appendChild(el('div', 'ai-title', (p.name || '') + ' ' + (p.secid || '').split('.')[1]));
+      head.appendChild(el('span', 'ai-badge ' + actionClass(p.action), actionLabel(p.action) + ' · ' + (p.confidence || 0) + '/100'));
+      card.appendChild(head);
+      if (p.position) card.appendChild(el('div', 'ai-meta', '成本 ' + p.position.cost + ' · 持股 ' + p.position.shares + ' 股 · 市值 ' + p.position.market_value + ' · 盈亏 ' + p.position.pnl + '（' + p.position.pnl_pct + '%）'));
+      if (p.summary) card.appendChild(el('div', 'ai-text', p.summary));
+      if (p.suggestion) card.appendChild(el('div', 'ai-text', '建议：' + p.suggestion));
+      box.appendChild(card);
+    });
+    box.appendChild(el('p', 'manage-hint', 'AI 持仓诊断由 DeepSeek 生成，仅供研究参考，不构成投资建议。'));
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  function readNum(id) {
+    var v = ($(id) && $(id).value || '').trim();
+    if (v === '') return null;
+    var n = Number(v); return Number.isFinite(n) ? n : NaN;
+  }
+  function renderScreen(res) {
+    var wrap = $('screenResults'); if (!wrap) return;
+    wrap.textContent = '';
+    wrap.appendChild(el('p', 'manage-hint', '扫描 ' + res.scanned + ' 只 A 股；目标价格区间 ' + res.in_price_range + ' 只；满足条件 ' + res.filtered + ' 只；AI 分析 ' + res.analyzed + ' 只。' + (res.truncated ? '（价格区间过大，本次只处理了部分结果，请缩小价格范围）' : '')));
+    (res.candidates || []).forEach(function (c) {
+      var card = el('div', 'ai-card');
+      var head = el('div', 'ai-head');
+      var name = el('div', 'ai-title', c.name + ' ' + c.code);
+      head.appendChild(name);
+      if (c.analysis) head.appendChild(el('span', 'ai-badge ' + actionClass(c.analysis.action), actionLabel(c.analysis.action) + ' · ' + c.analysis.confidence + '/100'));
+      else head.appendChild(el('span', 'ai-badge', c.local_score + ' 分'));
+      card.appendChild(head);
+      var pct = c.pct == null ? '—' : ((c.pct > 0 ? '+' : '') + c.pct + '%');
+      card.appendChild(el('div', 'ai-meta', '现价 ' + c.price + ' 元 · 今日 ' + pct + ' · PE ' + (c.pe == null ? '—' : c.pe) + ' · 市值 ' + (c.mv == null ? '—' : c.mv + ' 亿') + ' · 换手 ' + (c.turnover == null ? '—' : c.turnover + '%')));
+      if (c.analysis) {
+        if (c.analysis.summary) card.appendChild(el('div', 'ai-text', c.analysis.summary));
+        appendList(card, '理由：', c.analysis.reasons);
+        appendList(card, '风险：', c.analysis.risks);
+        if (c.analysis.position_advice) card.appendChild(el('div', 'ai-text', '持仓建议：' + c.analysis.position_advice));
+      }
+      var add = el('button', 'primary', '加入自选');
+      add.addEventListener('click', async function () {
+        add.disabled = true;
+        try { state = await api('/api/watchlist', 'POST', { action: 'add', code: c.code, name: c.name }); render(); add.textContent = '已加入'; msg('已加入自选：' + c.name); } catch (e) { add.disabled = false; screenMsg('加入自选失败：' + e.message, true); }
+      });
+      card.appendChild(add);
+      wrap.appendChild(card);
+    });
+    if (!(res.candidates || []).length) wrap.appendChild(el('p', 'ai-text', res.note || '当前没有符合条件的股票'));
   }
   async function loadState() {
     if (!WORKER) { msg('未配置 Worker 地址', true); return; }
@@ -425,18 +584,24 @@ MANAGE_JS = r"""
       render(); status('Worker 已连接（修改会立即写入 Cloudflare KV）');
     } catch (e) { status('Worker 连接失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
   }
+  function initKey() {
+    var input = $('deepseekKey'); var btn = $('saveKeyBtn'); if (!input || !btn) return;
+    if (dsKey()) { input.placeholder = '已保存（本机），输入新 Key 可替换'; keyMsg('已保存 API Key（仅本机浏览器）'); }
+    btn.addEventListener('click', function () {
+      var v = (input.value || '').trim();
+      if (!v) { localStorage.removeItem(KEY_STORE); input.placeholder = 'sk-...'; keyMsg('已清除本机 API Key'); return; }
+      localStorage.setItem(KEY_STORE, v); input.value = ''; input.placeholder = '已保存（本机），输入新 Key 可替换'; keyMsg('已保存 API Key（仅本机浏览器，不会写入页面/KV/仓库）');
+    });
+  }
   function bind() {
     var rb = $('refreshSnapBtn');
     if (rb) {
       rb.addEventListener('click', async function () {
-        var st = $('refreshSnapMsg'); if (st) st.textContent = '正在触发…';
-        rb.disabled = true;
+        var st = $('refreshSnapMsg'); if (st) st.textContent = '正在触发…'; rb.disabled = true;
         try {
           var j = await api('/api/refresh', 'POST', {}, 20000);
           if (st) st.textContent = j.message || '已触发';
-          if (j.ok) {
-            setTimeout(function () { location.replace(location.pathname + '?t=' + Date.now()); }, 75000);
-          } else { rb.disabled = false; }
+          if (j.ok) setTimeout(function () { location.replace(location.pathname + '?t=' + Date.now()); }, 75000); else rb.disabled = false;
         } catch (e) { if (st) st.textContent = '触发失败：' + e.message; rb.disabled = false; }
       });
     }
@@ -445,14 +610,45 @@ MANAGE_JS = r"""
       add.addEventListener('click', async function () {
         var code = ($('addCode').value || '').trim(); var name = ($('addName').value || '').trim();
         if (!/^\d{6}$/.test(code)) { msg('请输入 6 位 A 股代码', true); return; }
+        try { state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name }); $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次快照更新时生效（或点「立即刷新快照」）'); } catch (e) { msg('添加失败：' + e.message, true); }
+      });
+    }
+    var ap = $('aiPortfolioBtn');
+    if (ap) {
+      ap.addEventListener('click', async function () {
+        if (!ensureKey()) return;
+        ap.disabled = true; var old = ap.textContent; ap.textContent = '诊断中…';
+        try { var res = await api('/api/ai-portfolio', 'POST', {}, 180000, true); showAiPortfolio(res); } catch (e) { msg('AI 持仓诊断失败：' + e.message, true); }
+        finally { ap.disabled = false; ap.textContent = old; }
+      });
+    }
+    var sb = $('screenBtn');
+    if (sb) {
+      sb.addEventListener('click', async function () {
+        var pmin = readNum('screenMin'), pmax = readNum('screenMax');
+        if (pmin == null || pmax == null || !Number.isFinite(pmin) || !Number.isFinite(pmax) || pmin <= 0 || pmax < pmin) { screenMsg('请输入有效的目标价格区间，例如 5 到 6 元', true); return; }
+        var fields = [['screenPeMin', '市盈率'], ['screenPeMax', '市盈率'], ['screenMvMin', '总市值'], ['screenMvMax', '总市值'], ['screenTurnMin', '换手率'], ['screenTurnMax', '换手率'], ['screenPctMin', '今日涨跌幅'], ['screenPctMax', '今日涨跌幅']];
+        var vals = {}; for (var i = 0; i < fields.length; i++) { var v = readNum(fields[i][0]); if (Number.isNaN(v)) { screenMsg(fields[i][1] + '需要填写数字或留空', true); return; } vals[fields[i][0]] = v; }
+        var aiOnly = $('screenAiOnly') ? $('screenAiOnly').checked : true;
+        if (aiOnly && !ensureKey()) { screenMsg('请先填写 DeepSeek API Key，或取消“只展示适合买入”', true); return; }
+        sb.disabled = true; screenMsg('正在扫描 A 股并调用 DeepSeek 分析，可能需要 20–60 秒…');
         try {
-          state = await api('/api/watchlist', 'POST', { action: 'add', code: code, name: name });
-          $('addCode').value = ''; $('addName').value = ''; render(); msg('已添加自选；下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）');
-        } catch (e) { msg('添加失败：' + e.message, true); }
+          var res = await api('/api/screen', 'POST', {
+            price_min: pmin, price_max: pmax, ai_only: aiOnly,
+            main_board_only: $('screenMain') ? $('screenMain').checked : false,
+            exclude_st: $('screenExSt') ? $('screenExSt').checked : true,
+            pe_min: vals.screenPeMin, pe_max: vals.screenPeMax,
+            mv_min: vals.screenMvMin, mv_max: vals.screenMvMax,
+            turnover_min: vals.screenTurnMin, turnover_max: vals.screenTurnMax,
+            change_min: vals.screenPctMin, change_max: vals.screenPctMax
+          }, 240000, true);
+          screenMsg(res.note || '筛选完成'); renderScreen(res);
+        } catch (e) { screenMsg('筛选失败：' + e.message, true); }
+        finally { sb.disabled = false; }
       });
     }
   }
-  bind(); var mp0 = $('managePanel'); if (mp0) mp0.hidden = false; render(); loadState();
+  bind(); initKey(); var mp0 = $('managePanel'); if (mp0) mp0.hidden = false; render(); loadState();
 })();
 </script>
 """
@@ -599,17 +795,18 @@ def render_html(data: dict) -> str:
 <body data-worker="{esc(data.get('worker_url') or '')}" data-fallback="{esc(json.dumps([{'secid': w.get('secid'), 'code': w.get('code'), 'name': w.get('name')} for w in (data.get('watchlist') or [])], ensure_ascii=False))}">
 <div class="wrap">
   <header>
-    <h1>观澜 · 股市观察台<small>手机只读快照 · 不依赖电脑</small></h1>
+    <h1>观澜 · 股市观察台<small>手机互动快照 · 不依赖电脑</small></h1>
     <button class="refresh" type="button" onclick="location.replace(location.pathname + '?t=' + Date.now())">刷新</button>
   </header>
   <p class="topline">最后更新：<b>{now_text}</b> ｜ 市场状态：{market_text}</p>
-  <p class="notice">非实时快照：本页由 GitHub Actions 生成并发布；自动更新在 A 股交易日 09:35–15:05（北京时间）每 5 分钟一次；其他时间不自动更新。点「立即刷新快照」可手动触发（约 1 分钟）。点右上角「刷新」只会加载最新已发布版本。页面公开只读，不含持仓成本、设置或 API Key；未调用 DeepSeek，均为本地量化规则。</p>
+  <p class="notice">非实时快照：本页由 GitHub Actions 生成并发布；自动更新在 A 股交易日 09:35–15:05（北京时间）每 12 分钟一次（deed.page 免费版每站点每小时最多 6 次）；其他时间不自动更新。点「立即刷新快照」可手动触发（约 1 分钟）。点右上角「刷新」只会加载最新已发布版本。快照卡片由本地量化规则生成；AI 分析与目标价选股需你在手机输入 DeepSeek API Key 后调用 DeepSeek，Key 仅保存在本机浏览器，不写入页面/KV/仓库。</p>
 
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
     <p class="manage-hint">任何拿到本页链接的人都能查看/修改自选和成本；成本不在公开快照卡片中显示，但保存在 Worker /api/state 中。添加/删除的自选会在下一次快照更新时生效（A 股交易日 09:35–15:05 每 12 分钟自动更新（deed.page 免费版每站点每小时最多 6 次），或点「立即刷新快照」）。若一直显示“连接中/连接失败”，请用 4G/5G 打开本页，并直接测试 <a href="https://api.guanlan-snapshot-5tzmri.workers.dev/api/state" target="_blank" rel="noopener" style="color:#f0c36b">Worker /api/state</a>。</p>
     <div class="row" style="margin-top:8px">
       <button class="primary" id="refreshSnapBtn" type="button">立即刷新快照</button>
+      <button id="aiPortfolioBtn" type="button">AI 持仓诊断</button>
       <span class="manage-hint" id="refreshSnapMsg"></span>
     </div>
     <div id="managePanel">
@@ -625,6 +822,58 @@ def render_html(data: dict) -> str:
     <p class="msg" id="manageMsg"></p>
   </section>
 
+  <section class="manage" id="aiKeyBox">
+    <h2 style="margin-top:0">DeepSeek API Key <span>手机端输入 · 仅保存在本机</span></h2>
+    <p class="manage-hint">用于单股 AI 分析、AI 持仓诊断和目标价选股。Key 只保存在本机浏览器 localStorage，调用时通过 HTTPS 发给 Worker 转发 DeepSeek；不写入页面、KV 或 GitHub，也不会出现在快照卡片里。请使用你自己的 DeepSeek API Key。</p>
+    <div class="row">
+      <input class="key-input" id="deepseekKey" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false" />
+      <button class="primary" id="saveKeyBtn" type="button">保存 Key</button>
+      <span class="msg" id="keyMsg"></span>
+    </div>
+  </section>
+
+  <div class="manage" id="aiResult" hidden></div>
+
+  <section class="manage" id="screener">
+    <h2 style="margin-top:0">目标价选股 <span>价格 + 多条件 + DeepSeek 仅买入</span></h2>
+    <p class="manage-hint">输入目标价格区间，再按市盈率、市值、换手率、今日涨跌幅等条件筛选；AI 会结合你的持仓逐只分析，<b>只展示 AI 判定适合买入的股票</b>。需要先在上方填写 DeepSeek API Key；AI 分析可能耗时 20–60 秒。</p>
+    <div class="row">
+      <span class="manage-hint">价格区间</span>
+      <input class="price" id="screenMin" type="number" step="0.01" min="0" placeholder="最低 如 5" />
+      <span>-</span>
+      <input class="price" id="screenMax" type="number" step="0.01" min="0" placeholder="最高 如 6" />
+      <span class="manage-hint">元</span>
+    </div>
+    <div class="row">
+      <span class="manage-hint">市盈率 PE</span>
+      <input class="price" id="screenPeMin" type="number" step="0.1" placeholder="最低" />
+      <span>-</span>
+      <input class="price" id="screenPeMax" type="number" step="0.1" placeholder="最高" />
+      <span class="manage-hint">总市值(亿)</span>
+      <input class="price" id="screenMvMin" type="number" step="1" placeholder="最低" />
+      <span>-</span>
+      <input class="price" id="screenMvMax" type="number" step="1" placeholder="最高" />
+    </div>
+    <div class="row">
+      <span class="manage-hint">换手率 %</span>
+      <input class="price" id="screenTurnMin" type="number" step="0.1" placeholder="最低" />
+      <span>-</span>
+      <input class="price" id="screenTurnMax" type="number" step="0.1" placeholder="最高" />
+      <span class="manage-hint">今日涨跌 %</span>
+      <input class="price" id="screenPctMin" type="number" step="0.1" placeholder="最低" />
+      <span>-</span>
+      <input class="price" id="screenPctMax" type="number" step="0.1" placeholder="最高" />
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="screenMain" />仅沪深主板</label>
+      <label class="check"><input type="checkbox" id="screenExSt" checked />排除 ST</label>
+      <label class="check"><input type="checkbox" id="screenAiOnly" checked />只展示适合买入(AI)</label>
+      <button class="primary" id="screenBtn" type="button">筛选并分析</button>
+    </div>
+    <p class="msg" id="screenMsg"></p>
+    <div id="screenResults"></div>
+  </section>
+
   <h2>自选股 <span>本地规则 · 非实时</span></h2>
   {watch_html}
 
@@ -635,7 +884,7 @@ def render_html(data: dict) -> str:
   <ul class="news-list">{news_html}</ul>
 
   <footer>
-    本页面为静态只读快照，数据来自公开行情接口，可能延迟、缺失或与交易软件不一致；评分/买入区/止损/目标仅为量化规则研究，不构成投资建议，不自动下单。<br>
+    本页面为手机互动快照（公开页面），数据来自公开行情接口，可能延迟、缺失或与交易软件不一致；评分/买入区/止损/目标仅为量化规则研究，不构成投资建议，不自动下单。AI 分析与目标价选股由你在本机输入 DeepSeek API Key 后调用 DeepSeek 生成，仅供研究参考。<br>
     生成脚本：cloud_snapshot.py ｜ 自动更新：A 股交易日 09:35–15:05（北京时间）每 12 分钟一次（deed.page 免费版每站点每小时最多 6 次）；其他时间不自动更新。也可点「立即刷新快照」。
   </footer>
 </div>
