@@ -11,12 +11,10 @@ jobs:
       - name: api tests
         run: |
           BASE=https://api.guanlan-snapshot-5tzmri.workers.dev
-          echo '--- state'; curl -sS --max-time 20 $BASE/api/state | head -c 500; echo
-          echo '--- add test'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"add","code":"000001","name":"平安银行"}' $BASE/api/watchlist | head -c 300; echo
-          echo '--- cost'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","cost":10.5,"shares":100}' $BASE/api/cost | head -c 500; echo
-          echo '--- sell 40'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","shares":40}' $BASE/api/sell | head -c 600; echo
-          echo '--- sell 60'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","shares":60}' $BASE/api/sell | head -c 600; echo
-          echo '--- clear'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001"}' $BASE/api/clear | head -c 400; echo
-          echo '--- remove test'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"remove","secid":"0.000001"}' $BASE/api/watchlist | head -c 300; echo
-          echo '--- ai-analysis'; curl -sS --max-time 110 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{"secid":"0.002050"}' $BASE/api/ai-analysis | head -c 1500; echo
-          echo '--- screen'; curl -sS --max-time 170 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{"price_min":5,"price_max":6,"main_board_only":false,"exclude_st":true,"ai_only":true}' $BASE/api/screen | head -c 2200; echo
+          echo '--- add test'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"add","code":"000001","name":"平安银行"}' $BASE/api/watchlist | head -c 120; echo; sleep 3
+          echo '--- cost'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","cost":10.5,"shares":100}' $BASE/api/cost | head -c 250; echo; sleep 3
+          echo '--- sell 40'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","shares":40}' $BASE/api/sell | head -c 350; echo; sleep 3
+          echo '--- sell 60'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"secid":"0.000001","shares":60}' $BASE/api/sell | head -c 350; echo; sleep 3
+          echo '--- remove test'; curl -sS --max-time 20 -X POST -H 'Content-Type: application/json' --data '{"action":"remove","secid":"0.000001"}' $BASE/api/watchlist | head -c 120; echo; sleep 3
+          echo '--- ai-analysis'; curl -sS --max-time 110 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{"secid":"0.002050"}' $BASE/api/ai-analysis | head -c 1600; echo
+          echo '--- screen debug'; curl -sS --max-time 170 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{"price_min":5,"price_max":6,"main_board_only":false,"exclude_st":true,"ai_only":true,"debug":true}' $BASE/api/screen | head -c 3500; echo
