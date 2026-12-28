@@ -377,11 +377,16 @@ MANAGE_CSS = r"""
   .manage .ai-title {{ font-size:14px; font-weight:700; }}
   .manage .ai-badge {{ border:1px solid #3d5170; border-radius:999px; padding:2px 8px; font-size:12px; }}
   .manage .ai-badge.buy {{ color:#7fe0a4; border-color:#2e6b49; background:#12251b; }}
+  .manage .ai-badge.watch {{ color:#9fe0c0; border-color:#2e5c52; background:#12211f; }}
   .manage .ai-badge.sell {{ color:#ff9d9d; border-color:#6b3030; background:#251414; }}
   .manage .ai-meta {{ color:#8c9ab0; font-size:12px; margin:5px 0; }}
   .manage .ai-text {{ font-size:13px; line-height:1.55; color:#dbe4f2; margin:5px 0; }}
   .manage .ai-list {{ margin:4px 0 0 18px; padding:0; font-size:12.5px; color:#c8d4e6; }}
   .manage .ai-list li {{ margin:2px 0; }}
+  .manage.alert {{ border-color:#5a4630; background:linear-gradient(180deg,#1d1a14,#12161d); }}
+  .manage .alert-item {{ border-left:3px solid #3d5170; padding-left:10px; }}
+  .manage .alert-item.sell {{ border-left-color:#c85858; }}
+  .manage .alert-item.watch {{ border-left-color:#4b9b74; }}
   .manage a {{ color:#f0c36b; }}
 """
 
@@ -432,6 +437,49 @@ MANAGE_JS = r"""
     arr.forEach(function (x) { ul.appendChild(el('li', '', String(x))); });
     parent.appendChild(ul);
   }
+  function alertSignature() { try { return JSON.stringify(state.portfolio || {}); } catch (e) { return ''; } }
+  function renderHoldingsAlert(res) {
+    var body = $('alertBody'); var sum = $('alertSummary'); var st = $('alertStatus');
+    if (!body) return;
+    body.textContent = '';
+    if (sum) sum.textContent = (res.summary || '') + (res.market_note ? ' ｜ ' + res.market_note : '');
+    if (st) {
+      var label = res.mode === 'ai' ? 'AI 持仓提醒' : (res.ai_error ? ('AI 失败，已用本地规则：' + res.ai_error) : '本地规则提醒（未填写 DeepSeek Key）');
+      st.textContent = label; st.className = 'msg' + (res.ai_error ? ' err' : '');
+    }
+    var hs = res.holdings || [];
+    if (!hs.length) { body.appendChild(el('p', 'manage-hint', '当前没有持仓，暂无提醒。')); return; }
+    hs.forEach(function (h) {
+      var card = el('div', 'ai-card alert-item ' + (h.decision === 'SELL' ? 'sell' : 'watch'));
+      var head = el('div', 'ai-head');
+      head.appendChild(el('div', 'ai-title', (h.name || '') + ' ' + (h.code || '') + ' · ' + (h.decision === 'SELL' ? '今天该卖' : '可以再观察')));
+      head.appendChild(el('span', 'ai-badge ' + (h.decision === 'SELL' ? 'sell' : 'watch'), (h.label || '') + (h.confidence != null ? ' · ' + h.confidence + '/100' : '')));
+      card.appendChild(head);
+      card.appendChild(el('div', 'ai-meta', '现价 ' + (h.price != null ? h.price : '—') + ' 元 ｜ 成本 ' + (h.cost != null ? h.cost : '—') + ' 元 · ' + (h.shares != null ? h.shares : '—') + ' 股 · 盈亏 ' + (h.pnl != null ? h.pnl : '—') + ' 元（' + (h.pnl_pct != null ? h.pnl_pct : '—') + '%）'));
+      if (h.reason) card.appendChild(el('div', 'ai-text', h.reason));
+      if (h.trigger) card.appendChild(el('div', 'ai-text', '盯盘条件：' + h.trigger));
+      body.appendChild(card);
+    });
+  }
+  async function loadHoldingsAlert(force) {
+    var st = $('alertStatus');
+    var today = new Date().toISOString().slice(0, 10);
+    var sig = alertSignature();
+    var hasKey = !!dsKey();
+    var cache = null;
+    try { cache = JSON.parse(localStorage.getItem('guanlan_holdings_alert') || 'null'); } catch (e) {}
+    if (!force && cache && cache.date === today && cache.sig === sig && cache.hasKey === hasKey && cache.data && (Date.now() - cache.ts) < 30 * 60 * 1000) {
+      renderHoldingsAlert(cache.data); return;
+    }
+    if (st) { st.textContent = hasKey ? '正在用 DeepSeek 分析持仓…' : '正在用本地规则分析持仓…'; st.className = 'msg'; }
+    try {
+      var res = await api('/api/holdings-alert', 'POST', {}, 180000, true);
+      renderHoldingsAlert(res);
+      try { localStorage.setItem('guanlan_holdings_alert', JSON.stringify({ date: today, sig: sig, hasKey: hasKey, ts: Date.now(), data: res })); } catch (e) {}
+    } catch (e) {
+      if (st) { st.textContent = '持仓提醒失败：' + e.message; st.className = 'msg err'; }
+    }
+  }
   function render() {
     var list = $('manageList'); if (!list) return;
     list.textContent = '';
@@ -451,13 +499,13 @@ MANAGE_JS = r"""
         var sharesVal = shares.value === '' ? null : Number(shares.value);
         if (costVal == null) {
           if (!confirm('清除 ' + (w.name || w.code) + ' 的成本/持仓，并保留在自选中？')) return;
-          try { state = await api('/api/cost', 'POST', { secid: w.secid, cost: null, shares: null }); render(); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
+          try { state = await api('/api/cost', 'POST', { secid: w.secid, cost: null, shares: null }); render(); loadHoldingsAlert(false); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
           return;
         }
         if (sharesVal != null && (!Number.isFinite(sharesVal) || sharesVal < 0 || Math.floor(sharesVal) !== sharesVal)) { msg('股数必须是非负整数', true); return; }
         try {
           state = await api('/api/cost', 'POST', { secid: w.secid, cost: costVal, shares: sharesVal });
-          render(); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（存 Cloudflare KV）');
+          render(); loadHoldingsAlert(false); msg('已保存 ' + (w.name || w.code) + ' 的成本/股数（存 Cloudflare KV）');
         } catch (e) { msg('保存失败：' + e.message, true); }
       });
       row.appendChild(cost); row.appendChild(shares); row.appendChild(save);
@@ -470,14 +518,14 @@ MANAGE_JS = r"""
           if (!confirm('确认卖出 ' + (w.name || w.code) + ' ' + sold + ' 股？')) return;
           try {
             var res = await api('/api/sell', 'POST', { secid: w.secid, shares: sold });
-            state = res; render();
+            state = res; render(); loadHoldingsAlert(false);
             msg(res.cleared ? ('已卖出 ' + sold + ' 股，剩余 0 股；已清除成本/持仓，保留为仅自选') : ('已卖出 ' + sold + ' 股，剩余 ' + res.remaining + ' 股；成本价保持不变'));
           } catch (e) { msg('卖出失败：' + e.message, true); }
         });
         var clear = el('button', 'danger', '清除成本');
         clear.addEventListener('click', async function () {
           if (!confirm('清除 ' + (w.name || w.code) + ' 的成本/持仓，并保留在自选中？')) return;
-          try { state = await api('/api/clear', 'POST', { secid: w.secid }); render(); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
+          try { state = await api('/api/clear', 'POST', { secid: w.secid }); render(); loadHoldingsAlert(false); msg('已清除成本/持仓，保留为仅自选'); } catch (e) { msg('清除失败：' + e.message, true); }
         });
         row.appendChild(sell); row.appendChild(sellBtn); row.appendChild(clear);
       }
@@ -582,7 +630,8 @@ MANAGE_JS = r"""
       state = await api('/api/state', 'GET');
       var mp = $('managePanel'); if (mp) mp.hidden = false;
       render(); status('Worker 已连接（修改会立即写入 Cloudflare KV）');
-    } catch (e) { status('Worker 连接失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); }
+      loadHoldingsAlert(false);
+    } catch (e) { status('Worker 连接失败：' + e.message + '；请用 4G/5G 打开本页，或稍后刷新重试', true); var ast = $('alertStatus'); if (ast) { ast.textContent = 'Worker 未连接，暂时无法加载持仓提醒'; ast.className = 'msg err'; } }
   }
   function initKey() {
     var input = $('deepseekKey'); var btn = $('saveKeyBtn'); if (!input || !btn) return;
@@ -591,9 +640,17 @@ MANAGE_JS = r"""
       var v = (input.value || '').trim();
       if (!v) { localStorage.removeItem(KEY_STORE); input.placeholder = 'sk-...'; keyMsg('已清除本机 API Key'); return; }
       localStorage.setItem(KEY_STORE, v); input.value = ''; input.placeholder = '已保存（本机），输入新 Key 可替换'; keyMsg('已保存 API Key（仅本机浏览器，不会写入页面/KV/仓库）');
+      loadHoldingsAlert(true);
     });
   }
   function bind() {
+    var ab = $('alertRefreshBtn');
+    if (ab) {
+      ab.addEventListener('click', async function () {
+        ab.disabled = true;
+        try { await loadHoldingsAlert(true); } finally { ab.disabled = false; }
+      });
+    }
     var rb = $('refreshSnapBtn');
     if (rb) {
       rb.addEventListener('click', async function () {
@@ -800,6 +857,17 @@ def render_html(data: dict) -> str:
   </header>
   <p class="topline">最后更新：<b>{now_text}</b> ｜ 市场状态：{market_text}</p>
   <p class="notice">非实时快照：本页由 GitHub Actions 生成并发布；自动更新在 A 股交易日 09:35–15:05（北京时间）每 12 分钟一次（deed.page 免费版每站点每小时最多 6 次）；其他时间不自动更新。点「立即刷新快照」可手动触发（约 1 分钟）。点右上角「刷新」只会加载最新已发布版本。快照卡片由本地量化规则生成；AI 分析与目标价选股需你在手机输入 DeepSeek API Key 后调用 DeepSeek，Key 仅保存在本机浏览器，不写入页面/KV/仓库。</p>
+
+  <section class="manage alert" id="holdingsAlert">
+    <h2 style="margin-top:0">今日持仓提醒 <span>今天该卖 / 可以再观察</span></h2>
+    <p class="manage-hint">根据你的持仓成本、股数、现价、均线/RSI 与仓位集中度，把持仓分为「今天该卖」和「可以再观察」。填写 DeepSeek API Key 后使用 AI 判断；未填写或 AI 失败时自动用本地止损/趋势规则提醒。仅研究参考，不自动下单。</p>
+    <div class="row">
+      <button class="primary" id="alertRefreshBtn" type="button">刷新提醒</button>
+      <span class="msg" id="alertStatus">加载中…</span>
+    </div>
+    <p class="manage-hint" id="alertSummary"></p>
+    <div id="alertBody"></div>
+  </section>
 
   <section class="manage" id="manage">
     <h2 style="margin-top:0">手机添加自选 / 成本 <span>无口令 · 成本存 KV</span></h2>
