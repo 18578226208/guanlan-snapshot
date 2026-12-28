@@ -1,0 +1,15 @@
+name: probe-ai2
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      DS_KEY: ${{ secrets.DEEPSEEK_TEST_KEY }}
+    steps:
+      - name: api tests
+        run: |
+          BASE=https://api.guanlan-snapshot-5tzmri.workers.dev
+          echo '--- screen12'; curl -sS --max-time 180 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{"price_min":5,"price_max":6,"main_board_only":false,"exclude_st":true,"ai_only":true,"max_candidates":12,"debug":true}' $BASE/api/screen > /tmp/screen.json; python3 -c "import json;d=json.load(open('/tmp/screen.json'));print({k:d.get(k) for k in ('ok','scanned','in_price_range','filtered','analyzed','note','candidates') if k!='candidates'});print('BUY',[(c['name'],c['code'],c.get('analysis',{}).get('confidence')) for c in d.get('candidates',[])]);print('AI_ACTIONS',[(r.get('code') or r.get('secid'),r.get('action'),r.get('confidence')) for r in d.get('ai_results',[])])"
+          echo '--- ai-portfolio'; curl -sS --max-time 180 -X POST -H 'Content-Type: application/json' -H "X-DeepSeek-Key: $DS_KEY" --data '{}' $BASE/api/ai-portfolio | head -c 2200; echo
